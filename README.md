@@ -354,9 +354,7 @@ stylua --check src examples
 selene generate-roblox-std && selene src examples
 mkdir -p build && rojo build -o build/Archievery.rbxm
 ```
-
-Maintainers: see [RELEASING.md](https://github.com/Archievery/archievery-roblox/blob/main/.github/RELEASING.md). To report a vulnerability, see [SECURITY.md](https://github.com/Archievery/archievery-roblox/blob/main/.github/SECURITY.md).
-
+Report vulnerabilities to support@archievery.net or under the security tab
 ## License
 
 MIT
