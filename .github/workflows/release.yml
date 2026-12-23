@@ -1,0 +1,161 @@
+name: Release
+
+# Push a tag like v1.0.0 after bumping the version in package.json, wally.toml, src/init.luau
+# and CHANGELOG.md. Each target is its own job, so a failed job can be re-run alone: Wally, npm
+# and the GitHub release skip themselves if that version is already out.
+#
+# Only the highest stable tag becomes "latest": a prerelease (v1.2.0-beta.1) or a fix for an
+# older line (v1.0.5 after v1.1.0) is published to Wally and npm (under the next / legacy tag)
+# and gets a GitHub release, but does not replace the Creator Store model, which has one version.
+# Each publishing job works the channel out from the tags as they are when it runs
+# (.github/scripts/channel.sh), so a re-run after a newer release never moves "latest" back.
+#
+# Needs:
+#   secrets.WALLY_AUTH_TOKEN         from ~/.wally/auth.toml after `wally login` as the scope owner
+#   npm trusted publishing           for this repository and release.yml (the first version is
+#                                    published by hand; see .github/RELEASING.md)
+#   vars.CREATOR_STORE_ASSET_ID      the model's asset id (after the first upload from Studio)
+#   secrets.ROBLOX_API_KEY           an Open Cloud key with asset:write on that asset
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: check
+        run: |
+          # An assignment fails the step when the command inside it fails (bash -e); an echo
+          # of the same substitution would not.
+          version=$(node .github/scripts/check-version.cjs "$GITHUB_REF_NAME")
+          if [ -z "$version" ]; then
+            echo "::error::check-version printed no version"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  wally:
+    needs: [ci, version]
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: CompeyDev/setup-rokit@v0.2.2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish to Wally
+        env:
+          WALLY_AUTH_TOKEN: ${{ secrets.WALLY_AUTH_TOKEN }}
+        run: |
+          name=$(sed -nE 's/^name\s*=\s*"([^"]+)"/\1/p' wally.toml)
+          if curl -fsS "https://api.wally.run/v1/package-metadata/${name}" \
+              | jq -e --arg v "$VERSION" '.versions[] | select(.package.version == $v)' > /dev/null; then
+            echo "${name}@${VERSION} is already on Wally."
+            exit 0
+          fi
+          wally login --token "$WALLY_AUTH_TOKEN"
+          # wally publish exits 0 even when the registry refuses the package: check what it said.
+          wally publish 2>&1 | tee /tmp/wally-publish.txt
+          grep -qi "published successfully" /tmp/wally-publish.txt
+
+  npm:
+    needs: [ci, version]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # every tag, for channel.sh
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: Publish to npm (trusted publishing)
+        run: |
+          if [ "$(npm view "@rbxts/archievery@${VERSION}" version 2>/dev/null)" = "$VERSION" ]; then
+            echo "@rbxts/archievery@${VERSION} is already on npm."
+            exit 0
+          fi
+          channel=$(bash .github/scripts/channel.sh "$VERSION")
+          npm publish --access public --tag "$channel"
+
+  github-release:
+    needs: [ci, version]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # every tag, for channel.sh
+      - uses: CompeyDev/setup-rokit@v0.2.2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and attach Archievery.rbxm
+        run: |
+          if gh release view "v${VERSION}" > /dev/null 2>&1; then
+            echo "Release v${VERSION} already exists."
+            exit 0
+          fi
+          rojo build default.project.json -o Archievery.rbxm
+          awk -v v="$VERSION" '/^## /{p = ($2 == v || $2 == "v" v); next} p' CHANGELOG.md > /tmp/notes.md
+          channel=$(bash .github/scripts/channel.sh "$VERSION")
+          flags="--latest=false"
+          case "$channel" in
+            latest) flags="--latest" ;;
+            next) flags="--latest=false --prerelease" ;;
+          esac
+          # shellcheck disable=SC2086
+          gh release create "v${VERSION}" Archievery.rbxm --title "v${VERSION}" --notes-file /tmp/notes.md $flags
+
+  creator-store:
+    needs: [ci, version]
+    runs-on: ubuntu-latest
+    # One upload at a time, each deciding right before it uploads: two overlapping releases
+    # can't leave the older one on the store. (A queued upload replaced by a newer one is fine:
+    # only the newest matters here.)
+    concurrency:
+      group: creator-store
+      cancel-in-progress: false
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      ASSET_ID: ${{ vars.CREATOR_STORE_ASSET_ID }}
+      ROBLOX_API_KEY: ${{ secrets.ROBLOX_API_KEY }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # every tag, for channel.sh
+      - uses: CompeyDev/setup-rokit@v0.2.2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Upload the model
+        run: |
+          channel=$(bash .github/scripts/channel.sh "$VERSION")
+          if [ "$channel" != latest ]; then
+            echo "::notice::Not the highest stable tag; the Creator Store model keeps its current version."
+            exit 0
+          fi
+          if [ -z "$ASSET_ID" ] || [ -z "$ROBLOX_API_KEY" ]; then
+            echo "::notice::CREATOR_STORE_ASSET_ID or ROBLOX_API_KEY is not set; skipping the Creator Store upload."
+            exit 0
+          fi
+          rojo upload default.project.json --asset-id "$ASSET_ID" --api-key "$ROBLOX_API_KEY"

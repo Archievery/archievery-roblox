@@ -1,0 +1,6 @@
+# Lints src/ and examples/.
+# CI generates roblox.yml with `selene generate-roblox-std` before linting.
+std = "roblox"
+
+[lints]
+shadowing = "allow"

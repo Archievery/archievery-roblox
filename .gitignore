@@ -1,0 +1,16 @@
+node_modules/
+build/
+out/
+include/
+*.rbxm
+*.rbxmx
+*.tgz
+sourcemap.json
+globalTypes*.d.luau
+roblox.yml
+Packages/
+ServerPackages/
+fixtures/rbxts-game/node_modules/
+fixtures/rbxts-game/out/
+fixtures/rbxts-game/include/
+fixtures/rbxts-game/package-lock.json

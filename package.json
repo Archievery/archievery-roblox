@@ -1,0 +1,32 @@
+{
+	"name": "@rbxts/archievery",
+	"version": "1.0.0",
+	"description": "Archievery v3 API client for Roblox game servers: named keys, Secrets Store, retries, idempotency, rate limits and caching.",
+	"main": "src/init.lua",
+	"types": "src/index.d.ts",
+	"files": [
+		"src",
+		"!src/**/*.project.json",
+		"!src/**/*.toml",
+		"!src/**/*.yml"
+	],
+	"license": "MIT",
+	"author": "Archievery",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/Archievery/archievery-roblox.git"
+	},
+	"homepage": "https://github.com/Archievery/archievery-roblox#readme",
+	"bugs": {
+		"url": "https://github.com/Archievery/archievery-roblox/issues"
+	},
+	"publishConfig": {
+		"access": "public"
+	},
+	"devDependencies": {
+		"@rbxts/compiler-types": "3.0.0-types.0",
+		"@rbxts/types": "1.0.966",
+		"roblox-ts": "3.0.0",
+		"typescript": "5.5.3"
+	}
+}

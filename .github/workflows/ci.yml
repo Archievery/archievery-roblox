@@ -1,0 +1,104 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  LUAU_LSP_VERSION: "1.71.0"
+
+jobs:
+  luau:
+    name: Luau (lint, types, build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Versions agree
+        run: node .github/scripts/check-version.cjs
+
+      - uses: CompeyDev/setup-rokit@v0.2.2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: StyLua
+        run: stylua --check src examples
+
+      - name: Selene
+        run: |
+          selene generate-roblox-std
+          selene src examples
+
+      - name: Luau types (strict, both solvers)
+        run: |
+          rojo sourcemap default.project.json -o sourcemap.json
+          curl -fsSL -o globalTypes.None.d.luau \
+            "https://raw.githubusercontent.com/JohnnyMorganz/luau-lsp/${LUAU_LSP_VERSION}/scripts/globalTypes.None.d.luau"
+          luau-lsp analyze --definitions=globalTypes.None.d.luau --sourcemap=sourcemap.json --base-luaurc=.luaurc src
+          luau-lsp analyze --flag:LuauSolverV2=true --definitions=globalTypes.None.d.luau --sourcemap=sourcemap.json --base-luaurc=.luaurc src
+
+      - name: Wally package contents
+        run: |
+          wally package --list --output /tmp/package.zip | sed 's#\\#/#g; s#^\./##' | sort > /tmp/wally-files.txt
+          cat /tmp/wally-files.txt
+          unexpected=$(grep -vE '^(wally\.toml|default\.project\.json|README\.md|LICENSE|src|src/[A-Za-z]+\.luau)$' /tmp/wally-files.txt || true)
+          if [ -n "$unexpected" ]; then echo "::error::Unexpected files in the Wally package:"; echo "$unexpected"; exit 1; fi
+          grep -qx 'src/init.luau' /tmp/wally-files.txt
+
+      - name: Build model
+        run: |
+          mkdir -p build
+          rojo build default.project.json -o build/Archievery.rbxm
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Archievery.rbxm
+          path: build/Archievery.rbxm
+
+  typescript:
+    name: roblox-ts (package, build with ${{ matrix.compiler }})
+    runs-on: ubuntu-latest
+    continue-on-error: ${{ matrix.compiler == 'next' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: ["3.0.0", "next"]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: npm package contents
+        run: |
+          npm pack --dry-run --json > /tmp/pack.json
+          node -e '
+            const files = require("/tmp/pack.json")[0].files.map((f) => f.path);
+            console.log(files.join("\n"));
+            const bad = files.filter((f) => !/^(package\.json|README\.md|LICENSE|src\/[A-Za-z]+\.luau|src\/index\.d\.ts)$/.test(f));
+            if (bad.length) { console.error("Unexpected files in the npm package:\n" + bad.join("\n")); process.exit(1); }
+            for (const f of ["src/init.luau", "src/index.d.ts"]) if (!files.includes(f)) { console.error("Missing " + f); process.exit(1); }
+          '
+
+      - name: Build a roblox-ts game against the packed package
+        working-directory: fixtures/rbxts-game
+        run: |
+          npm pack ../.. --pack-destination .
+          npm install --no-audit --no-fund
+          npm install --no-save --no-audit --no-fund ./rbxts-archievery-*.tgz roblox-ts@${{ matrix.compiler }}
+          npx rbxtsc --version
+          npx rbxtsc
+          node verify.cjs

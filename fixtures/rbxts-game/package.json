@@ -1,0 +1,15 @@
+{
+	"name": "archievery-rbxts-fixture",
+	"private": true,
+	"description": "CI only: compiles a roblox-ts game against the packed @rbxts/archievery.",
+	"scripts": {
+		"build": "rbxtsc",
+		"verify": "node verify.cjs"
+	},
+	"devDependencies": {
+		"@rbxts/compiler-types": "3.0.0-types.0",
+		"@rbxts/types": "1.0.966",
+		"roblox-ts": "3.0.0",
+		"typescript": "5.5.3"
+	}
+}
