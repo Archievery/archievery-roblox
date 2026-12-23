@@ -45,7 +45,7 @@ import * as Archievery from "@rbxts/archievery";
 const api = Archievery.createKey("ArchieveryMain");
 ```
 
-**Creator Store / model file.** Get the **Archievery** model from the Creator Store, or `Archievery.rbxm` from the GitHub release. Put it in `ServerScriptService`.
+**Creator Store / model file.** Get the **Archievery V3** model from the Creator Store, or `Archievery.rbxm` from the GitHub release. Put the `Archievery` module in `ServerScriptService` and keep its name.
 
 The package only runs on the server. Calling `createKey` on a client throws.
 

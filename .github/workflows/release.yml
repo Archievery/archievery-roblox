@@ -13,7 +13,7 @@ name: Release
 # Needs:
 #   secrets.WALLY_AUTH_TOKEN         from ~/.wally/auth.toml after `wally login` as the scope owner
 #   npm trusted publishing           for this repository and release.yml (the first version is
-#                                    published by hand; see .github/RELEASING.md)
+#                                    published by hand)
 #   vars.CREATOR_STORE_ASSET_ID      the model's asset id (after the first upload from Studio)
 #   secrets.ROBLOX_API_KEY           an Open Cloud key with asset:write on that asset
 
